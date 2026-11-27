@@ -62,7 +62,7 @@ The Wii U GamePad works under Wii U vWii with a patched fw.img; the Wii U Pro Co
 pairs over Bluetooth like a Wii Remote; the DualShock 3 works over USB.
 
 ## Build
-Requires devkitPPC + libogc (devkitPro), Tremor (`dkp-pacman -S ppc-libvorbisidec ppc-libogg`)
+Requires devkitPPC + libogc2 (devkitPro), Tremor (`dkp-pacman -S ppc-libvorbisidec ppc-libogg`)
 and Python 3.
 ```
 ./scripts/build_controller_portlibs.sh   # optional: Wii U GamePad, Wii U Pro, DualShock 3
