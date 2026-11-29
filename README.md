@@ -78,3 +78,11 @@ validates that every element is reachable and regenerates `source/elements.h`.
 writes screenshots (`cc -O2 -o host tools/host/host.c source/{game,gfx,icons}.c -lm`;
 `host out` plays a short session, `host out unlock` tests a progress unlock and
 `host out icons` draws every element icon).
+
+
+---
+
+## Contact
+
+- Email: quatricsoftware@gmail.com
+- Discord: https://discord.gg/GDsUqK498S
