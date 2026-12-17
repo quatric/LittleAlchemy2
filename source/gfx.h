@@ -2,13 +2,13 @@
 #define GFX_H
 #include <stdint.h>
 
-#define SW 640
-#define SH 480
+#define SW           640
+#define SH           480
 
-#define RGB(r,g,b) ((uint32_t)(((r)<<16)|((g)<<8)|(b)))
-#define CR(c) (((c)>>16)&255)
-#define CG(c) (((c)>>8)&255)
-#define CB(c) ((c)&255)
+#define RGB(r, g, b) ((uint32_t)(((r) << 16) | ((g) << 8) | (b)))
+#define CR(c)        (((c) >> 16) & 255)
+#define CG(c)        (((c) >> 8) & 255)
+#define CB(c)        ((c) & 255)
 
 /* The screen; drawing goes to the current target, which is the screen unless redirected. */
 extern uint32_t fb[SH][SW];
@@ -32,7 +32,10 @@ void line_aa(float x0, float y0, float x1, float y1, float w, uint32_t c, int a)
 void poly_fill(const float *pts, int n, uint32_t c, int a);
 
 /* ARGB sprite with straight alpha */
-typedef struct { int w, h; uint32_t *px; } Sprite;
+typedef struct {
+    int w, h;
+    uint32_t *px;
+} Sprite;
 void blit(const Sprite *s, int x, int y, int alpha);
 void blit_scaled(const Sprite *s, float cx, float cy, float size, int alpha);
 
@@ -40,9 +43,15 @@ float text_w(Font *f, const char *s);
 float text_h(Font *f);
 void text(Font *f, float x, float y, const char *s, uint32_t c, int a, int align);
 
-uint32_t shade(uint32_t c, float f);   /* f<1 darker, f>1 lighter */
+uint32_t shade(uint32_t c, float f); /* f<1 darker, f>1 lighter */
 uint32_t mix(uint32_t a, uint32_t b, float t);
 
-static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
-static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline float clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+static inline int clampi(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
 #endif
