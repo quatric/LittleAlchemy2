@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Turn tools/elements.txt into source/elements.h, validating the recipe graph."""
+
 import os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,7 +110,7 @@ with open(OUT, "w") as f:
     f.write("};\n\n")
     f.write("static const short STARTERS[NSTART] = {" + ", ".join(map(str, starters)) + "};\n\n")
     f.write("static const RecipeDef RECIPES[NRECIPE] = {\n")
-    for (a, b) in sorted(pairs):
+    for a, b in sorted(pairs):
         for r in pairs[(a, b)]:
             f.write(f"\t{{{a}, {b}, {r}}},\n")
     f.write("};\n\n")
@@ -119,5 +120,7 @@ with open(OUT, "w") as f:
         flat += lst
     f.write("static const short UNLOCK_ELS[] = {" + ", ".join(map(str, flat or [0])) + "};\n")
     f.write("static const UnlockDef UNLOCKS[NUNLOCK] = {\n" + "".join(defs) + "};\n\n#endif\n")
-print(f"gen_elements: {len(els)} elements, {nrec} recipes, {len(unlocks)} unlocks, {len(shapes)} shapes -> source/elements.h")
+print(
+    f"gen_elements: {len(els)} elements, {nrec} recipes, {len(unlocks)} unlocks, {len(shapes)} shapes -> source/elements.h"
+)
 print("shapes:", " ".join(shapes))
