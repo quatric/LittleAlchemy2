@@ -309,6 +309,9 @@ static void draw_update_popup(const wiiupdate_popup *p)
 }
 
 /* ---------------- main loop ---------------- */
+/* Crash reports go here, only if the user presses A after a crash */
+#define CRASH_DSN "https://aaa28de20322469ba1037da3579a0e5f@o107347.ingest.us.sentry.io/4512624664313856"
+
 int main(int argc, char **argv)
 {
     VIDEO_Init();
@@ -333,6 +336,7 @@ int main(int argc, char **argv)
     INPUT_SetScreenSize(SW, SH);
     WIIUPDATE_SetAppPath(argc > 0 ? argv[0] : NULL);
     WIIUPDATE_Start("quatric", "LittleAlchemy2", APP_VERSION);
+    WIIUPDATE_CrashInit("LittleAlchemy2", APP_VERSION, CRASH_DSN, NULL); /* the update popup asks first */
 
     gfx_init(font_ttf);
     game_init();
