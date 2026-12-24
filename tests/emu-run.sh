@@ -46,9 +46,31 @@ wiiu)
 	ARGS=("$FILE")
 	;;
 nds)
+	# melonDS with a private HOME (its melonDS.toml in $OUT/home, away from the everyday one) and DLDI on
+	# a FAT image made fresh for every run with mtools: the icon pack goes in, result.txt and the
+	# screenshots are read back out of it.
 	BIN=${MELONDS:-/Applications/melonDS.app/Contents/MacOS/melonDS}
-	DATA=$OUT/melonds
-	RES=$DATA/sd/data/LittleAlchemy2/autotest
+	FAKEHOME=$OUT/home
+	SDIMG=$OUT/sd.img
+	IMGDIR=::/data/LittleAlchemy2
+	RES=$OUT/sd-autotest
+	rm -f "$RES"/*.ppm "$RES"/result.txt
+	command -v mformat >/dev/null || { echo "nds needs mtools (brew install mtools)"; exit 2; }
+	rm -f "$SDIMG"
+	mformat -C -F -T 262144 -i "$SDIMG" :: || exit 2
+	mmd -i "$SDIMG" ::/data "$IMGDIR"
+	mcopy -i "$SDIMG" apps/LittleAlchemy2/icons.bin "$IMGDIR/" || exit 2
+	mkdir -p "$FAKEHOME/Library/Preferences/melonDS"
+	cat > "$FAKEHOME/Library/Preferences/melonDS/melonDS.toml" <<EOT
+[DLDI]
+Enable = true
+ImagePath = "$SDIMG"
+ImageSize = 0
+FolderSync = false
+FolderPath = ""
+ReadOnly = false
+EOT
+	ENVV=(HOME="$FAKEHOME" CFFIXED_USER_HOME="$FAKEHOME")
 	ARGS=("$FILE")
 	;;
 switch)
@@ -83,13 +105,25 @@ start=$(date +%s)
 why="timed out after ${T}s"
 while :; do
 	sleep 2
-	grep -q '^DONE' "$RES/result.txt" 2>/dev/null && { why=done; sleep 2; break; }
+	if [ -n "${SDIMG:-}" ]; then
+		mtype -i "$SDIMG" "$IMGDIR/autotest/result.txt" 2>/dev/null | grep -q '^DONE' && { why=done; sleep 2; break; }
+	else
+		grep -q '^DONE' "$RES/result.txt" 2>/dev/null && { why=done; sleep 2; break; }
+	fi
 	kill -0 $P 2>/dev/null || { why="emulator exited"; break; }
 	[ $(( $(date +%s) - start )) -ge "$T" ] && break
 done
 kill $P 2>/dev/null; sleep 1; kill -9 $P 2>/dev/null; wait $P 2>/dev/null
 sleep 1; kill -0 $P 2>/dev/null && echo "warning: emulator pid $P is still running"
 echo "$CONSOLE: $why after $(( $(date +%s) - start ))s"
+if [ -n "${SDIMG:-}" ]; then
+	mkdir -p "$RES"
+	# mtype, not mcopy: mcopy renames short (8.3) names on the way out
+	mdir -b -i "$SDIMG" "$IMGDIR/autotest" 2>/dev/null | while read -r f; do
+		n=$(basename "$f")
+		[ "$n" = flush.bin ] || mtype -i "$SDIMG" "$f" > "$RES/$n"
+	done
+fi
 if [ -d "$RES" ]; then
 	cp -R "$RES"/. "$OUT"/
 	for f in "$OUT"/*.ppm; do [ -f "$f" ] && sips -s format png "$f" --out "${f%.ppm}.png" >/dev/null 2>&1 && rm -f "$f"; done

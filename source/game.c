@@ -64,7 +64,9 @@ static void say(const char *s) { snprintf(toast, sizeof toast, "%s", s); toastT 
 /* ---------------- progress ---------------- */
 static int cmp_name(const void *a, const void *b) { return strcasecmp(ELEMS[*(const int *)a].name, ELEMS[*(const int *)b].name); }
 
+static unsigned libVersion;   /* changes whenever the list's contents may have */
 static void rebuild_lib(void) {
+	libVersion++;
 	for (int e = 0; e < NEL; e++) done_[e] = 1;
 	for (int i = 0; i < NRECIPE; i++)
 		if (!disc_[RECIPES[i].r]) done_[RECIPES[i].a] = done_[RECIPES[i].b] = 0;
@@ -355,13 +357,30 @@ static void build_popbg(void) {
 	gfx_layer(&popbg[0][0]);
 	fill_rect(0, 0, SW, SH, 0x2A002A, 255);
 	for (int r = 240; r > 20; r -= 10) disc(cx, cy, r, 0x5A1E50, 11);
+#ifdef POPUP_STILL
+	/* the rays drawn once, standing still: turning them every frame is too slow here */
+	for (int i = 0; i < 18; i++) {
+		float a0 = i * 3.1416f / 9, a1 = a0 + 3.1416f / 18;
+		float tri[6] = {cx, cy, cx + cosf(a0) * 700, cy + sinf(a0) * 700, cx + cosf(a1) * 700, cy + sinf(a1) * 700};
+		poly_fill(tri, 3, 0x1C001C, 150);
+	}
+#endif
 	gfx_screen();
 }
 
+#ifdef GAME_PROF
+void game_prof(int section);   /* the console times the sections of game_draw (DS autotest builds) */
+#define PROF(n) game_prof(n)
+#else
+#define PROF(n) ((void)0)
+#endif
+
+static void build_cursors(void);
 void game_init(void) {
 	srand(12345);
 	build_bg();
 	build_popbg();
+	build_cursors();
 	load();
 	static const float sx[4] = {160, 340, 160, 340}, sy[4] = {150, 150, 320, 320};
 	for (int i = 0; i < NSTART && i < 4; i++) { int n = add_item(STARTERS[i], sx[i], sy[i]); items[n].pop = .0f; }
@@ -567,23 +586,46 @@ static void draw_tools(void) {
 	text(fSmall, TOOLX, SH - 42, b, C_GOLD, 255, AL_CENTER);
 }
 
+/* one entry of the element list; the pulsing highlight of a new discovery only with `flash` */
+static void draw_lib_entry(int i, int flash) {
+	const int el = lib[i];
+	const float x = LIBX + (i % COLS) * CW, y = LIBY + (i / COLS) * CH - scr;
+	if (flash) {
+		int a = (int)(70 + 50 * sinf(t * 10));
+		rrect(x - 4, y + 1, CW + 4, CH - 2, 10, C_GOLD, a);
+	} else if (i == hoverLib) rrect(x - 4, y + 1, CW + 4, CH - 2, 10, 0x4C0C3A, 255);
+	const Sprite *s = icon_get(el, 0);
+	blit(s, (int)x, (int)(y + (CH - s->h) / 2), done_[el] ? 110 : 255);
+	char nm[64];
+	lower(nm, ELEMS[el].name, sizeof nm);
+	name_left(x + s->w + 8, y + CH / 2.f, nm, done_[el] ? C_DIM : C_GOLD, CW - s->w - 10);
+}
+
+/* The flashing entry, over what game_draw copied from `base` (where it was drawn without the
+ * highlight): its spot is put back to the plain background and the entry drawn again, inside the
+ * list but clear of the fades at its edges. */
+static void draw_lib_flash(void) {
+	if (flashT <= 0 || flashEl < 0) return;
+	for (int i = 0; i < nlib; i++) {
+		if (lib[i] != flashEl) continue;
+		const float x = LIBX + (i % COLS) * CW, y = LIBY + (i / COLS) * CH - scr;
+		const int y0 = (int)fmaxf(y, LIBY + 6), y1 = (int)fminf(y + CH + 1, LIBB - 6);
+		if (y1 <= y0) return;
+		gfx_clip((int)x - 5, y0, (int)(x + CW + 1), y1);
+		gfx_restore(&bg[0][0]);
+		draw_lib_entry(i, 1);
+		gfx_noclip();
+		return;
+	}
+}
+
 static void draw_library(void) {
 	gfx_clip(PANX + 1, LIBY - 4, SW, LIBB + 4);
 	int r0 = (int)(scr / CH), r1 = (int)((scr + (LIBB - LIBY)) / CH) + 1;
 	for (int r = r0; r <= r1; r++) for (int c = 0; c < COLS; c++) {
 		int i = r * COLS + c;
 		if (i >= nlib) break;
-		int el = lib[i];
-		float x = LIBX + c * CW, y = LIBY + r * CH - scr;
-		if (el == flashEl && flashT > 0) {
-			int a = (int)(70 + 50 * sinf(t * 10));
-			rrect(x - 4, y + 1, CW + 4, CH - 2, 10, C_GOLD, a);
-		} else if (i == hoverLib) rrect(x - 4, y + 1, CW + 4, CH - 2, 10, 0x4C0C3A, 255);
-		const Sprite *s = icon_get(el, 0);
-		blit(s, (int)x, (int)(y + (CH - s->h) / 2), done_[el] ? 110 : 255);
-		char nm[64];
-		lower(nm, ELEMS[el].name, sizeof nm);
-		name_left(x + s->w + 8, y + CH / 2.f, nm, done_[el] ? C_DIM : C_GOLD, CW - s->w - 10);
+		draw_lib_entry(i, 0);
 	}
 	gfx_noclip();
 	/* fades at the edges of the scrolling list */
@@ -641,12 +683,14 @@ static void draw_popup(void) {
 	float k = a * out;
 	float cx = SW / 2.f, cy = 236;
 	if (k >= .99f) memcpy(fb, popbg, sizeof fb);
-	else for (int y = 0; y < FBH; y++) for (int x = 0; x < FBW; x++) blend(x, y, popbg[y][x], (int)(255 * k));
+	else gfx_fade_in(&popbg[0][0], (int)(255 * k));
+#ifndef POPUP_STILL
 	for (int i = 0; i < 18; i++) {
 		float a0 = t * .12f + i * 3.1416f / 9, a1 = a0 + 3.1416f / 18;
 		float tri[6] = {cx, cy, cx + cosf(a0) * 700, cy + sinf(a0) * 700, cx + cosf(a1) * 700, cy + sinf(a1) * 700};
 		poly_fill(tri, 3, 0x1C001C, (int)(150 * k));
 	}
+#endif
 	if (k < .99f) return;
 	float s = popT < .35f ? .7f + .3f * sinf(fminf(popT / .35f, 1) * 1.5708f) + sinf(popT / .35f * 3.1416f) * .08f : 1;
 	char nm[64];
@@ -684,10 +728,68 @@ static void draw_menu(void) {
 	}
 }
 
+/* The two cursors, drawn once into sprites at the screen's scale: drawn over black and over white,
+ * the difference gives each pixel's alpha. */
+#define CUR_PAD 3
+static Sprite curS[2];
+static void build_cursors(void) {
+	const int w = (int)ceilf(26 * GFX_K) + 1, h = (int)ceilf(36 * GFX_K) + 1;
+	for (int g = 0; g < 2; g++) {
+		uint32_t *b = calloc(w * h, 4), *wt = malloc(w * h * 4);
+		curS[g].px = malloc(w * h * 4);
+		if (!b || !wt || !curS[g].px) { free(b); free(wt); free(curS[g].px); curS[g].px = NULL; continue; }
+		for (int i = 0; i < w * h; i++) wt[i] = 0xFFFFFF;
+		gfx_sprite_target(b, w, h); draw_cursor(CUR_PAD, CUR_PAD, g);
+		gfx_sprite_target(wt, w, h); draw_cursor(CUR_PAD, CUR_PAD, g);
+		gfx_screen();
+		for (int i = 0; i < w * h; i++) {
+			int a = 255 - ((CR(wt[i]) - CR(b[i])) + (CG(wt[i]) - CG(b[i])) + (CB(wt[i]) - CB(b[i]))) / 3;
+			if (a <= 0) { curS[g].px[i] = 0; continue; }
+			if (a > 255) a = 255;
+			curS[g].px[i] = (uint32_t)a << 24 | RGB(clampi(CR(b[i]) * 255 / a, 0, 255), clampi(CG(b[i]) * 255 / a, 0, 255),
+			                                     clampi(CB(b[i]) * 255 / a, 0, 255));
+		}
+		curS[g].w = w; curS[g].h = h;
+		free(b); free(wt);
+	}
+}
+static void put_cursor(float x, float y, int grab) {
+	const Sprite *s = &curS[grab != 0];
+	if (!s->px) { draw_cursor(x, y, grab); return; }
+	blit_px(s, (int)floorf((x - CUR_PAD) * GFX_K + .5f), (int)floorf((y - CUR_PAD) * GFX_K + .5f), 255);
+}
+
+/* What stays put between frames - the background, the element list, the tools and the controls line -
+ * is drawn into `base` and kept until something it shows changes. */
+static uint32_t base[FBH][FBW];
+static unsigned baseKey;
+static int baseOK;
+static unsigned base_key(void) {
+	unsigned v[12] = {libVersion, (unsigned)nlib, (unsigned)ndisc, (unsigned)hideDone, (unsigned)(hoverLib + 1),
+	                  (unsigned)(hoverTool + 1), (unsigned)sbDrag, (unsigned)(toastT > 0), 0, 0, 0, 0};
+	memcpy(&v[8], &scr, sizeof scr);
+	unsigned h = 2166136261u;
+	for (int i = 0; i < 12; i++) h = (h ^ v[i]) * 16777619u;
+	return h;
+}
+
 void game_draw(void) {
-	memcpy(fb, bg, sizeof fb);
-	draw_library();
-	draw_tools();
+	PROF(0);
+	const unsigned key = base_key();
+	if (!baseOK || key != baseKey) {
+		gfx_layer(&base[0][0]);
+		memcpy(base, bg, sizeof base);
+		draw_library();
+		draw_tools();
+		if (toastT <= 0) text(fTiny, (TOOLW + PANX) / 2.f, 18, plat_hint(), mix(C_WORK, C_GOLD, .45f), 255, AL_CENTER);
+		gfx_screen();
+		baseKey = key;
+		baseOK = 1;
+	}
+	PROF(1);
+	memcpy(fb, base, sizeof fb);
+	draw_lib_flash();
+	PROF(2);
 
 	gfx_clip(0, 0, PANX, SH);
 	if (target >= 0) {
@@ -695,8 +797,10 @@ void game_draw(void) {
 		disc(tg->x, tg->y, 34 + sinf(t * 12) * 2, C_GOLD, 45);
 		ring(tg->x, tg->y, 34 + sinf(t * 12) * 2, 2, C_GOLD, 200);
 	}
+	PROF(3);
 	for (int i = 0; i < nitems; i++) if (i != drag) draw_item(&items[i], 0, i == hoverItem && drag < 0);
 	gfx_noclip();
+	PROF(4);
 	if (drag >= 0) {
 		int over = items[drag].x >= PANX - 8;
 		draw_item(&items[drag], 1, !over);
@@ -707,16 +811,20 @@ void game_draw(void) {
 		if (p->life > 0) disc(p->x, p->y, p->r * (p->life / p->max), p->c, (int)(255 * fminf(1, p->life / p->max * 2)));
 	}
 
+	PROF(5);
 	float mid = (TOOLW + PANX) / 2.f;
 	if (toastT > 0) {
 		int a = (int)(255 * fminf(1, toastT * 3));
 		float w = text_w(fName, toast);
 		rrect(mid - w / 2 - 14, SH - 132, w + 28, 28, 6, 0x1C001C, a * 220 / 255);
 		text(fName, mid, SH - 127, toast, C_GOLD, a, AL_CENTER);
-	} else
-		text(fTiny, mid, 18, plat_hint(), mix(C_WORK, C_GOLD, .45f), 255, AL_CENTER);
+	}
 
+	PROF(6);
 	if (npop) draw_popup();
+	PROF(7);
 	if (menuOpen) draw_menu();
-	if (cursorOK) draw_cursor(cursorX, cursorY, drag >= 0 || sbDrag);
+	PROF(8);
+	if (cursorOK) put_cursor(cursorX, cursorY, drag >= 0 || sbDrag);
+	PROF(9);
 }

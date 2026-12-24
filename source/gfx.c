@@ -24,6 +24,7 @@ static void retarget(uint32_t *buf, int w, int h, float k) {
 }
 void gfx_target(uint32_t *buf, int w, int h) { retarget(buf, w, h, 1.f); }
 void gfx_layer(uint32_t *buf) { retarget(buf, FBW, FBH, GFX_K); }
+void gfx_sprite_target(uint32_t *buf, int w, int h) { retarget(buf, w, h, GFX_K); }
 /* back to the screen, with the clip it had before gfx_target redirected drawing */
 void gfx_screen(void) {
 	retarget(&fb[0][0], FBW, FBH, GFX_K);
@@ -62,6 +63,16 @@ void blend(int x, int y, uint32_t c, int a) {
 	if (x < cx0 || x >= cx1 || y < cy0 || y >= cy1 || a <= 0) return;
 	bl(x, y, c, a);
 }
+void gfx_fade_in(const uint32_t *layer, int a) {
+	if (a <= 0) return;
+	if (a >= 255) { memcpy(tg, layer, (size_t)tw * th * 4); return; }
+	const unsigned a1 = a + (a >> 7);
+	for (int i = 0, n = tw * th; i < n; i++) tg[i] = mixpx(tg[i], layer[i], a1);
+}
+void gfx_restore(const uint32_t *layer) {
+	if (cx1 <= cx0) return;
+	for (int y = cy0; y < cy1; y++) memcpy(&tg[y * tw + cx0], &layer[y * tw + cx0], (size_t)(cx1 - cx0) * 4);
+}
 void fill_rect(int x, int y, int w, int h, uint32_t c, int a) {
 	if (SCALED) {
 		int px = (int)floorf(x * K + .5f), py = (int)floorf(y * K + .5f);
@@ -84,6 +95,17 @@ void fill_rect(int x, int y, int w, int h, uint32_t c, int a) {
 			p[i] = ((((d & 0xFF00FF) * ia + crb) >> 8) & 0xFF00FF) | ((((d & 0x00FF00) * ia + cg) >> 8) & 0x00FF00);
 		}
 	}
+}
+
+/* one row from x0 to x1 (device pixels, already clipped to the box) in one colour and alpha */
+static void fill_span(int x0, int x1, int y, uint32_t c, int a) {
+	if (a <= 0 || y < cy0 || y >= cy1) return;
+	if (x0 < cx0) x0 = cx0;
+	if (x1 > cx1) x1 = cx1;
+	uint32_t *p = &tg[y * tw];
+	if (a >= 255) { for (int i = x0; i < x1; i++) p[i] = c; return; }
+	unsigned a1 = a + (a >> 7);
+	for (int i = x0; i < x1; i++) p[i] = mixpx(p[i], c, a1);
 }
 
 /* coverage-driven fill over a bounding box: cov() returns the signed distance inside (px) */
@@ -128,12 +150,27 @@ void rrect(float x, float y, float w, float h, float r, uint32_t c, int a) {
 	if (r > w * .5f) r = w * .5f;
 	if (r > h * .5f) r = h * .5f;
 	float hx = w * .5f - r, hy = h * .5f - r, mx = x + w * .5f, my = y + h * .5f;
-	for (int j = Y0; j < Y1; j++) for (int i = X0; i < X1; i++) {
-		float qx = fabsf(i + .5f - mx) - hx, qy = fabsf(j + .5f - my) - hy;
-		float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
-		float d = sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.f) - r;
-		float cov = .5f - d;
-		if (cov > 0) blend(i, j, c, (int)(a * clampf(cov, 0, 1)));
+	/* the columns where |i + .5 - mx| <= hx: there the distance does not depend on i (for r >= .5) */
+	int ia = (int)ceilf(mx - hx - .5f), ib = (int)floorf(mx + hx - .5f) + 1;
+	if (r < .5f) ia = ib = X0;
+	if (ia < X0) ia = X0;
+	if (ib > X1) ib = X1;
+	if (ib < ia) ib = ia;
+	for (int j = Y0; j < Y1; j++) {
+		float qy = fabsf(j + .5f - my) - hy;
+		for (int i = X0; i < X1; i++) {
+			if (i == ia && ib > ia) {
+				float cov = qy > 0 ? .5f - (qy - r) : 1.f;
+				if (cov > 0) fill_span(ia, ib, j, c, (int)(a * clampf(cov, 0, 1)));
+				i = ib - 1;
+				continue;
+			}
+			float qx = fabsf(i + .5f - mx) - hx;
+			float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+			float d = sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.f) - r;
+			float cov = .5f - d;
+			if (cov > 0) blend(i, j, c, (int)(a * clampf(cov, 0, 1)));
+		}
 	}
 }
 void line_aa(float x0, float y0, float x1, float y1, float w, uint32_t c, int a) {
@@ -207,6 +244,9 @@ void poly_fill(const float *pts, int n, uint32_t c, int a) {
 /* ---------------- sprites ---------------- */
 void blit(const Sprite *s, int x, int y, int alpha) {
 	if (SCALED) { blit_scaled(s, x + s->w * .5f, y + s->h * .5f, (float)s->w, alpha); return; }
+	blit_px(s, x, y, alpha);
+}
+void blit_px(const Sprite *s, int x, int y, int alpha) {
 	int i0 = x < cx0 ? cx0 - x : 0, j0 = y < cy0 ? cy0 - y : 0;
 	int i1 = x + s->w > cx1 ? cx1 - x : s->w, j1 = y + s->h > cy1 ? cy1 - y : s->h;
 	for (int j = j0; j < j1; j++) {
@@ -215,37 +255,60 @@ void blit(const Sprite *s, int x, int y, int alpha) {
 			uint32_t p = sp[i];
 			int a = (int)(p >> 24);
 			if (!a) continue;
-			if (alpha < 255) a = a * alpha / 255;
-			bl(x + i, y + j, p & 0xFFFFFF, a + (a >> 7));
+			if (alpha < 255) a = a * (alpha + (alpha >> 7)) >> 8;
+			bl(x + i, y + j, p & 0xFFFFFF, a);
 		}
 	}
 }
-/* bilinear scale so the sprite's width becomes `size`, centred on (cx, cy) */
+/* bilinear scale so the sprite's width becomes `size`, centred on (cx, cy). Fixed point and no division
+ * per pixel (the DS has neither an FPU nor a divide instruction). */
+static uint32_t RECIP[256];   /* 2^24 / a */
 void blit_scaled(const Sprite *s, float cx, float cy, float size, int alpha) {
 	if (SCALED) { cx *= K; cy *= K; size *= K; }
 	float k = size / s->w, hw = s->w * k * .5f, hh = s->h * k * .5f;
 	BOX(cx - hw, cy - hh, cx + hw, cy + hh)
-	float inv = 1.f / k;
-	for (int y = Y0; y < Y1; y++) {
-		float sy = (y + .5f - (cy - hh)) * inv - .5f;
-		int y0 = (int)floorf(sy);
-		float fy = sy - y0;
-		for (int x = X0; x < X1; x++) {
-			float sx = (x + .5f - (cx - hw)) * inv - .5f;
-			int x0 = (int)floorf(sx);
-			float fx = sx - x0;
-			float acc[4] = {0, 0, 0, 0};
-			for (int q = 0; q < 4; q++) {
-				int xx = x0 + (q & 1), yy = y0 + (q >> 1);
-				if (xx < 0 || yy < 0 || xx >= s->w || yy >= s->h) continue;
-				float wgt = ((q & 1) ? fx : 1 - fx) * ((q >> 1) ? fy : 1 - fy);
-				uint32_t p = s->px[yy * s->w + xx];
-				float pa = (p >> 24) * wgt;
-				acc[0] += pa; acc[1] += CR(p) * pa; acc[2] += CG(p) * pa; acc[3] += CB(p) * pa;
+	if (X1 <= X0 || Y1 <= Y0) return;
+	if (!RECIP[1]) for (int a = 1; a < 256; a++) RECIP[a] = (1u << 24) / a;
+	const float inv = 1.f / k;
+	const int32_t step = (int32_t)(inv * 65536.f);
+	const int32_t sx0 = (int32_t)(((X0 + .5f - (cx - hw)) * inv - .5f) * 65536.f);
+	int32_t sy = (int32_t)(((Y0 + .5f - (cy - hh)) * inv - .5f) * 65536.f);
+	const int w = s->w, h = s->h;
+	const unsigned al = alpha + (alpha >> 7);   /* 0..256 */
+	for (int y = Y0; y < Y1; y++, sy += step) {
+		const int y0 = sy >> 16, fy = (sy >> 8) & 0xFF;
+		const uint32_t *r0 = y0 >= 0 && y0 < h ? s->px + y0 * w : NULL, *r1 = y0 + 1 >= 0 && y0 + 1 < h ? s->px + (y0 + 1) * w : NULL;
+		if (!r0 && !r1) continue;
+		int32_t sx = sx0;
+		uint32_t *dst = &tg[y * tw];
+		for (int x = X0; x < X1; x++, sx += step) {
+			const int x0 = sx >> 16, fx = (sx >> 8) & 0xFF;
+			const int okx0 = x0 >= 0 && x0 < w, okx1 = x0 + 1 >= 0 && x0 + 1 < w;
+			const uint32_t p00 = r0 && okx0 ? r0[x0] : 0, p01 = r0 && okx1 ? r0[x0 + 1] : 0;
+			const uint32_t p10 = r1 && okx0 ? r1[x0] : 0, p11 = r1 && okx1 ? r1[x0 + 1] : 0;
+			if (!((p00 | p01 | p10 | p11) >> 24)) continue;
+			/* weights out of 256 */
+			const unsigned w00 = (256 - fx) * (256 - fy) >> 8, w01 = fx * (256 - fy) >> 8, w10 = (256 - fx) * fy >> 8, w11 = fx * fy >> 8;
+			const unsigned a00 = (p00 >> 24) * w00, a01 = (p01 >> 24) * w01, a10 = (p10 >> 24) * w10, a11 = (p11 >> 24) * w11;
+			const unsigned acc = a00 + a01 + a10 + a11;   /* alpha * 256 */
+			if (acc < 128) continue;
+			const unsigned a8 = (acc + 128) >> 8;
+			uint32_t c;
+			if (a8 >= 255 && (p00 & p01 & p10 & p11) >> 24 == 255) {
+				/* all four opaque: a plain weighted average */
+				const unsigned rb = ((p00 & 0xFF00FF) * w00 + (p01 & 0xFF00FF) * w01 + (p10 & 0xFF00FF) * w10 + (p11 & 0xFF00FF) * w11) >> 8;
+				const unsigned g = ((p00 & 0xFF00) * w00 + (p01 & 0xFF00) * w01 + (p10 & 0xFF00) * w10 + (p11 & 0xFF00) * w11) >> 8;
+				c = (rb & 0xFF00FF) | (g & 0xFF00);
+			} else {
+				/* weighted by alpha too, then divided by the total alpha (by reciprocal) */
+				const unsigned r = ((CR(p00) * a00 + CR(p01) * a01 + CR(p10) * a10 + CR(p11) * a11) >> 8) * RECIP[a8] >> 24;
+				const unsigned g = ((CG(p00) * a00 + CG(p01) * a01 + CG(p10) * a10 + CG(p11) * a11) >> 8) * RECIP[a8] >> 24;
+				const unsigned b = ((CB(p00) * a00 + CB(p01) * a01 + CB(p10) * a10 + CB(p11) * a11) >> 8) * RECIP[a8] >> 24;
+				c = RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
 			}
-			if (acc[0] < .5f) continue;
-			uint32_t c = RGB((int)(acc[1] / acc[0]), (int)(acc[2] / acc[0]), (int)(acc[3] / acc[0]));
-			bl(x, y, c, (int)(acc[0] * alpha / 255));
+			const unsigned a = (a8 > 255 ? 255 : a8) * al >> 8;
+			if (a >= 255) dst[x] = c;
+			else if (a) dst[x] = mixpx(dst[x], c, a + (a >> 7));
 		}
 	}
 }
@@ -296,15 +359,19 @@ void text(Font *f, float x, float y, const char *s, uint32_t c, int a, int align
 	if (align == AL_CENTER) x -= w * .5f;
 	else if (align == AL_RIGHT) x -= w;
 	float by = y + f->ascent;
+	const int a1 = a <= 0 ? 0 : a >= 255 ? 256 : a + (a >> 7);
+	if (!a1) return;
 	for (; *s; s++) {
 		int i = (unsigned char)*s - 32;
 		if (i < 0 || i >= 95) continue;
 		Glyph *g = &f->g[i];
 		if (g->bm) {
 			int gx = (int)floorf(x * K + .5f) + g->xo, gy = (int)floorf(by * K + .5f) + g->yo;
-			for (int j = 0; j < g->h; j++) for (int k = 0; k < g->w; k++) {
-				int v = g->bm[j * g->w + k] * a / 255;
-				if (v) blend(gx + k, gy + j, c, v + (v >> 7));
+			int k0 = gx < cx0 ? cx0 - gx : 0, k1 = gx + g->w > cx1 ? cx1 - gx : g->w;
+			int j0 = gy < cy0 ? cy0 - gy : 0, j1 = gy + g->h > cy1 ? cy1 - gy : g->h;
+			for (int j = j0; j < j1; j++) for (int k = k0; k < k1; k++) {
+				int v = g->bm[j * g->w + k] * a1 >> 8;
+				if (v) bl(gx + k, gy + j, c, v);
 			}
 		}
 		x += g->adv;
