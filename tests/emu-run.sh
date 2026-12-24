@@ -74,9 +74,18 @@ EOT
 	ARGS=("$FILE")
 	;;
 switch)
+	# Ryujinx with its data folder in $EMU_DIR/ryujinx-data (outside the repository: it holds a link to
+	# the console keys, $SWITCH_KEYS, default ~/.switch/prod.keys)
 	BIN=$EMU_DIR/Ryujinx.app/Contents/MacOS/Ryujinx
-	DATA=$OUT/ryujinx
-	RES=$DATA/sdcard/switch/LittleAlchemy2/autotest
+	DATA=$EMU_DIR/ryujinx-data
+	APP=$DATA/sdcard/switch/LittleAlchemy2
+	RES=$APP/autotest
+	KEYS=${SWITCH_KEYS:-}
+	[ -n "$KEYS" ] || KEYS=$HOME/.switch/prod.keys
+	[ -f "$KEYS" ] || KEYS=
+	[ -n "$KEYS" ] || { echo "switch needs prod.keys (set SWITCH_KEYS)"; exit 2; }
+	mkdir -p "$DATA/system"
+	ln -sf "$KEYS" "$DATA/system/prod.keys"
 	ARGS=(--root-data-dir "$DATA" "$FILE")
 	;;
 *) echo "unknown console $CONSOLE"; exit 2 ;;
