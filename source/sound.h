@@ -17,6 +17,8 @@ void snd_set(int music, int effects);  /* each switched on or off */
 void snd_shutdown(void);
 int snd_music_playing(void);           /* a track is streaming right now (for the harnesses) */
 long snd_frames_rendered(void);
+int snd_has_music(void);               /* the pack's music was found */
+int snd_pack_effects(void);            /* how many of the pack's effects loaded */
 
 /* A built-in effect as mono 16-bit PCM at `rate`: malloc'd, *frames long. */
 int16_t *snd_synth(int id, int rate, int *frames);

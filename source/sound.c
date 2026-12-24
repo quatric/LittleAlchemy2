@@ -15,6 +15,7 @@
 static int outRate = 48000;
 static volatile int musicOn = 1, sfxOn = 1, running;
 static int hasMusic;             /* the pack has the music */
+static int packLoaded;           /* effects loaded from the pack */
 static volatile long rendered;   /* output frames so far: the mixer's clock */
 
 /* ---------------- synthesized effects (as on the Wii without the audio pack) ---------------- */
@@ -275,6 +276,7 @@ int snd_init(const char *packdir, int rate) {
 		synthFx[i] = (Clip){p, n, rate, 0};
 	}
 	int loaded = 0;
+	packLoaded = 0;
 #ifndef SND_NO_PACK
 	if (packdir) {
 		snprintf(dir, sizeof dir, "%s", packdir);
@@ -291,6 +293,7 @@ int snd_init(const char *packdir, int rate) {
 	musicOn = 0;
 #endif
 	running = 1;
+	packLoaded = loaded;
 	return loaded;
 }
 
@@ -309,3 +312,5 @@ int snd_music_playing(void) {
 #endif
 }
 long snd_frames_rendered(void) { return rendered; }
+int snd_has_music(void) { return hasMusic; }
+int snd_pack_effects(void) { return packLoaded; }

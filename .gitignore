@@ -17,3 +17,5 @@ dist/
 *.nso
 *.pfs0
 *.zip
+platform/wiiu/content/
+build-*/

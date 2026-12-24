@@ -2,6 +2,7 @@
  * usage: host <outdir> [all|unlock|icons]
  *   all:    start with every element discovered
  *   unlock: start one discovery short of the first progress unlock, then make Steam */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,6 +97,55 @@ static void dragto(float x0, float y0, float x1, float y1) {
 	moveto(x0, y0, 8); press(BTN_A); moveto(x1, y1, 20); release(BTN_A);
 }
 
+/* Console artwork: square icons and the Wii U splash screens, in the game's colours with its logo
+ * (large) or its water and fire icons (too small for the logo). Written as PPM. */
+static void write_ppm(const char *path, const uint32_t *px, int w, int h) {
+	FILE *o = fopen(path, "wb");
+	if (!o) return;
+	fprintf(o, "P6\n%d %d\n255\n", w, h);
+	for (int i = 0; i < w * h; i++) { unsigned char c[3] = {CR(px[i]), CG(px[i]), CB(px[i])}; fwrite(c, 1, 3, o); }
+	fclose(o);
+}
+static int find_el(const char *name) {
+	for (int e = 0; e < NEL; e++) if (!strcmp(ELEMS[e].name, name)) return e;
+	return 0;
+}
+static void art(const char *dir, const char *name, int w, int h) {
+	uint32_t *buf = malloc(w * h * 4);
+	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) buf[y * w + x] = mix(0x380028, 0x260026, (float)y / h);
+	const unsigned char *lg = plat_logo();
+	Sprite logo = {lg[0] << 8 | lg[1], lg[2] << 8 | lg[3], NULL};
+	logo.px = malloc(logo.w * logo.h * 4);
+	for (int i = 0; i < logo.w * logo.h; i++) { const unsigned char *p = lg + 4 + i * 4; logo.px[i] = (uint32_t)p[3] << 24 | RGB(p[0], p[1], p[2]); }
+	const Sprite *water = icon_get(find_el("Water"), 1);
+	Sprite wcopy = {water->w, water->h, malloc(water->w * water->h * 4)};
+	memcpy(wcopy.px, water->px, water->w * water->h * 4);
+	const Sprite *fire = icon_get(find_el("Fire"), 1);
+	gfx_target(buf, w, h);
+	float cx = w / 2.f, cy = h / 2.f, m = w < h ? w : h;
+	if (w != h) {   /* splash: the discovery card's rays behind the logo */
+		for (int i = 0; i < 18; i++) {
+			float a0 = .3f + i * 3.1416f / 9, a1 = a0 + 3.1416f / 18, r = w * 1.2f;
+			float tri[6] = {cx, cy, cx + cosf(a0) * r, cy + sinf(a0) * r, cx + cosf(a1) * r, cy + sinf(a1) * r};
+			poly_fill(tri, 3, 0x1C001C, 120);
+		}
+		for (int r = (int)(m * .5f); r > 10; r -= (int)(m / 48)) disc(cx, cy, r, 0x5A1E50, 9);
+		blit_scaled(&logo, cx, cy, w * .42f, 255);
+	} else if (m >= 128) {
+		blit_scaled(&wcopy, cx - m * .2f, m * .3f, m * .34f, 255);
+		blit_scaled(fire, cx + m * .2f, m * .3f, m * .34f, 255);
+		blit_scaled(&logo, cx, m * .71f, m * .86f, 255);
+	} else {
+		blit_scaled(&wcopy, cx - m * .19f, cy - m * .1f, m * .6f, 255);
+		blit_scaled(fire, cx + m * .19f, cy + m * .1f, m * .6f, 255);
+	}
+	gfx_screen();
+	char p[512];
+	snprintf(p, sizeof p, "%s/%s.ppm", dir, name);
+	write_ppm(p, buf, w, h);
+	free(buf); free(logo.px); free(wcopy.px);
+}
+
 static void icon_sheets(void) {
 	for (int page = 0; page * 48 < NEL; page++) {
 		for (int y = 0; y < FBH; y++) for (int x = 0; x < FBW; x++) fb[y][x] = 0xF4EFE6;
@@ -119,6 +169,15 @@ int main(int argc, char **argv) {
 	ttf = malloc(n); fread(ttf, 1, n, f); fclose(f);
 	gfx_init(ttf);
 	if (argc > 2 && !strcmp(argv[2], "icons")) { icon_sheets(); return 0; }
+	if (argc > 2 && !strcmp(argv[2], "art")) {
+		art(outdir, "icon128", 128, 128);
+		art(outdir, "icon256", 256, 256);
+		art(outdir, "icon48", 48, 48);
+		art(outdir, "icon32", 32, 32);
+		art(outdir, "tv-splash", 1280, 720);
+		art(outdir, "drc-splash", 854, 480);
+		return 0;
+	}
 	if (argc > 2 && !strcmp(argv[2], "banner")) {
 		/* 128x48 Homebrew Channel icon in the top-left corner of the screen buffer */
 		for (int y = 0; y < 48; y++) for (int x = 0; x < 128; x++) fb[y][x] = mix(0x380028, 0x260026, y / 48.f);
