@@ -969,12 +969,29 @@ static Sprite pack_load(int el, int big) {
 	return s;
 }
 
-/* small icons stay cached; only the latest big one is kept, as all of them would not fit in MEM1 */
+/* Small icons stay cached; only the latest big one is kept, as all of them would not fit in MEM1.
+ * With ICON_CACHE_MAX set (the DS, with 4 MB), at most that many small icons are kept: the one used
+ * longest ago goes. A sprite is only good until the next icon_get. */
+#ifdef ICON_CACHE_MAX
+static unsigned used[NEL], clock_;
+static int ncached;
+#endif
 const Sprite *icon_get(int el, int big) {
 	static int bigEl = -1;
 	static Sprite bigS;
 	Sprite *s = big ? &bigS : &cache[el];
 	if (big && bigEl != el) { free(bigS.px); bigS.px = NULL; bigEl = el; }
+#ifdef ICON_CACHE_MAX
+	if (!big) {
+		used[el] = ++clock_;
+		if (!s->px && ncached >= ICON_CACHE_MAX) {
+			int old = -1;
+			for (int e = 0; e < NEL; e++) if (cache[e].px && (old < 0 || used[e] < used[old])) old = e;
+			if (old >= 0) { free(cache[old].px); cache[old].px = NULL; ncached--; }
+		}
+		if (!s->px) ncached++;
+	}
+#endif
 	if (!s->px) *s = pack_load(el, big);
 	if (!s->px) *s = bake(el, big);
 	return s;

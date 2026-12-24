@@ -1,4 +1,4 @@
-/* Little Alchemy 2 for Wii - platform layer: video, input, sound, SD card saves.
+/* Little Alchemy 2 for Wii - console layer: video, input, sound, SD card saves.
  * Input: Wii Remote (pointer, Nunchuk, Classic Controller), GameCube controller, USB keyboard
  * and USB mouse; with the optional libraries also the Wii U GamePad (Wii U VC), Wii U Pro
  * Controller and wired DualShock 3. */
@@ -70,6 +70,8 @@ static void present(void) {
 }
 
 const unsigned char *plat_logo(void) { return logo_rgba; }
+const char *plat_hint(void) { return "A drag    A A copy    B remove    + settings"; }
+const char *plat_exit_label(void) { return "Exit to Homebrew Channel"; }
 
 /* ---------------- saves ---------------- */
 /* saves are written to the first two; the last two are where versions named Alchemii saved */

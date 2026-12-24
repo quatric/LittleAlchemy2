@@ -6,3 +6,14 @@ portlibs/
 *.map
 LittleAlchemy2-hbc.zip
 .dolxz/
+dist/
+*.wuhb
+*.rpx
+*.3dsx
+*.smdh
+*.nds
+*.nro
+*.nacp
+*.nso
+*.pfs0
+*.zip

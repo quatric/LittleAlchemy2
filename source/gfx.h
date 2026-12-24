@@ -2,17 +2,28 @@
 #define GFX_H
 #include <stdint.h>
 
+/* The game's layout is 640 x 480 units on every console. */
 #define SW 640
 #define SH 480
+/* The screen buffer the game draws into, FBW x FBH pixels in the same 4:3 shape: the layout is
+ * scaled by GFX_K on the way in. A console with a small screen or little memory draws smaller
+ * (the DS: 384 x 288), one with a large screen sharper (the Switch: 960 x 720). */
+#ifndef FBW
+#define FBW SW
+#define FBH SH
+#endif
+#define GFX_K ((float)FBW / SW)
 
 #define RGB(r,g,b) ((uint32_t)(((r)<<16)|((g)<<8)|(b)))
 #define CR(c) (((c)>>16)&255)
 #define CG(c) (((c)>>8)&255)
 #define CB(c) ((c)&255)
 
-/* The screen; drawing goes to the current target, which is the screen unless redirected. */
-extern uint32_t fb[SH][SW];
-void gfx_target(uint32_t *buf, int w, int h);
+/* The screen; drawing goes to the current target, which is the screen unless redirected.
+ * Coordinates are layout units on the screen and on a layer, and plain pixels on any other target. */
+extern uint32_t fb[FBH][FBW];
+void gfx_target(uint32_t *buf, int w, int h);  /* a w x h pixel buffer, unscaled (sprites) */
+void gfx_layer(uint32_t *buf);                  /* an FBW x FBH buffer drawn like the screen */
 void gfx_screen(void);
 void gfx_clip(int x0, int y0, int x1, int y1);
 void gfx_noclip(void);
@@ -22,7 +33,7 @@ extern Font *fHuge, *fBig, *fUI, *fName, *fSmall, *fTiny;
 enum { AL_LEFT = 0, AL_CENTER = 1, AL_RIGHT = 2 };
 void gfx_init(const unsigned char *ttf);
 
-void blend(int x, int y, uint32_t c, int a);
+void blend(int x, int y, uint32_t c, int a);   /* one pixel of the target, in pixels */
 void fill_rect(int x, int y, int w, int h, uint32_t c, int a);
 void rrect(float x, float y, float w, float h, float r, uint32_t c, int a);
 void disc(float cx, float cy, float rad, uint32_t c, int a);

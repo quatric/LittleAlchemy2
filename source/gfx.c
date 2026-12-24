@@ -8,19 +8,29 @@
 #include "stb_truetype.h"
 #include "gfx.h"
 
-uint32_t fb[SH][SW];
+uint32_t fb[FBH][FBW];
 static uint32_t *tg = &fb[0][0];
-static int tw = SW, th = SH;
-static int cx0 = 0, cy0 = 0, cx1 = SW, cy1 = SH;
-static int scl[4] = {0, 0, SW, SH};  /* the screen's clip while drawing elsewhere */
+static int tw = FBW, th = FBH;
+static int cx0 = 0, cy0 = 0, cx1 = FBW, cy1 = FBH;
+static int scl[4] = {0, 0, FBW, FBH};  /* the screen's clip (pixels) while drawing elsewhere */
+/* layout units -> pixels on the current target: GFX_K on the screen and layers, 1 on sprites */
+static float K = GFX_K;
+#define SCALED (K != 1.f)
 
-void gfx_target(uint32_t *buf, int w, int h) {
+static void retarget(uint32_t *buf, int w, int h, float k) {
 	if (tg == &fb[0][0] && buf != tg) { scl[0] = cx0; scl[1] = cy0; scl[2] = cx1; scl[3] = cy1; }
-	tg = buf; tw = w; th = h; gfx_noclip();
+	tg = buf; tw = w; th = h; K = k;
+	cx0 = 0; cy0 = 0; cx1 = tw; cy1 = th;
 }
+void gfx_target(uint32_t *buf, int w, int h) { retarget(buf, w, h, 1.f); }
+void gfx_layer(uint32_t *buf) { retarget(buf, FBW, FBH, GFX_K); }
 /* back to the screen, with the clip it had before gfx_target redirected drawing */
-void gfx_screen(void) { gfx_target(&fb[0][0], SW, SH); gfx_clip(scl[0], scl[1], scl[2], scl[3]); }
+void gfx_screen(void) {
+	retarget(&fb[0][0], FBW, FBH, GFX_K);
+	cx0 = scl[0]; cy0 = scl[1]; cx1 = scl[2]; cy1 = scl[3];
+}
 void gfx_clip(int x0, int y0, int x1, int y1) {
+	if (SCALED) { x0 = (int)floorf(x0 * K); y0 = (int)floorf(y0 * K); x1 = (int)ceilf(x1 * K); y1 = (int)ceilf(y1 * K); }
 	cx0 = clampi(x0, 0, tw); cy0 = clampi(y0, 0, th);
 	cx1 = clampi(x1, 0, tw); cy1 = clampi(y1, 0, th);
 }
@@ -53,6 +63,11 @@ void blend(int x, int y, uint32_t c, int a) {
 	bl(x, y, c, a);
 }
 void fill_rect(int x, int y, int w, int h, uint32_t c, int a) {
+	if (SCALED) {
+		int px = (int)floorf(x * K + .5f), py = (int)floorf(y * K + .5f);
+		w = (int)floorf((x + w) * K + .5f) - px; h = (int)floorf((y + h) * K + .5f) - py;
+		x = px; y = py;
+	}
 	int x0 = x < cx0 ? cx0 : x, x1 = x + w > cx1 ? cx1 : x + w;
 	int y0 = y < cy0 ? cy0 : y, y1 = y + h > cy1 ? cy1 : y + h;
 	if (a <= 0 || x1 <= x0) return;
@@ -77,6 +92,7 @@ void fill_rect(int x, int y, int w, int h, uint32_t c, int a) {
 	if (X0 < cx0) X0 = cx0; if (Y0 < cy0) Y0 = cy0; if (X1 > cx1) X1 = cx1; if (Y1 > cy1) Y1 = cy1;
 
 void disc(float cx, float cy, float rad, uint32_t c, int a) {
+	if (SCALED) { cx *= K; cy *= K; rad *= K; }
 	BOX(cx - rad - 1, cy - rad - 1, cx + rad + 1, cy + rad + 1)
 	float in2 = rad > 1 ? (rad - 1) * (rad - 1) : 0;
 	for (int y = Y0; y < Y1; y++) for (int x = X0; x < X1; x++) {
@@ -87,6 +103,7 @@ void disc(float cx, float cy, float rad, uint32_t c, int a) {
 	}
 }
 void ellipse(float cx, float cy, float rx, float ry, uint32_t c, int a) {
+	if (SCALED) { cx *= K; cy *= K; rx *= K; ry *= K; }
 	BOX(cx - rx - 1, cy - ry - 1, cx + rx + 1, cy + ry + 1)
 	float m = rx < ry ? rx : ry;
 	for (int y = Y0; y < Y1; y++) for (int x = X0; x < X1; x++) {
@@ -96,6 +113,7 @@ void ellipse(float cx, float cy, float rx, float ry, uint32_t c, int a) {
 	}
 }
 void ring(float cx, float cy, float rad, float thick, uint32_t c, int a) {
+	if (SCALED) { cx *= K; cy *= K; rad *= K; thick *= K; }
 	float e = rad + thick * .5f + 1;
 	BOX(cx - e, cy - e, cx + e, cy + e)
 	for (int y = Y0; y < Y1; y++) for (int x = X0; x < X1; x++) {
@@ -105,6 +123,7 @@ void ring(float cx, float cy, float rad, float thick, uint32_t c, int a) {
 	}
 }
 void rrect(float x, float y, float w, float h, float r, uint32_t c, int a) {
+	if (SCALED) { x *= K; y *= K; w *= K; h *= K; r *= K; }
 	BOX(x - 1, y - 1, x + w + 1, y + h + 1)
 	if (r > w * .5f) r = w * .5f;
 	if (r > h * .5f) r = h * .5f;
@@ -118,6 +137,7 @@ void rrect(float x, float y, float w, float h, float r, uint32_t c, int a) {
 	}
 }
 void line_aa(float x0, float y0, float x1, float y1, float w, uint32_t c, int a) {
+	if (SCALED) { x0 *= K; y0 *= K; x1 *= K; y1 *= K; w *= K; }
 	float h = w * .5f + 1.f;
 	BOX(fminf(x0, x1) - h, fminf(y0, y1) - h, fmaxf(x0, x1) + h, fmaxf(y0, y1) + h)
 	float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
@@ -135,6 +155,12 @@ void line_aa(float x0, float y0, float x1, float y1, float w, uint32_t c, int a)
 void poly_fill(const float *pts, int n, uint32_t c, int a) {
 	static float E[MAXEDGE][4];
 	static float cov[2048 + 2];
+	static float sp[MAXEDGE * 2];
+	if (SCALED) {
+		if (n > MAXEDGE) n = MAXEDGE;
+		for (int i = 0; i < n * 2; i++) sp[i] = pts[i] * K;
+		pts = sp;
+	}
 	int ne = 0;
 	float miny = 1e9f, maxy = -1e9f, minx = 1e9f, maxx = -1e9f;
 	for (int i = 0; i < n; i++) {
@@ -180,6 +206,7 @@ void poly_fill(const float *pts, int n, uint32_t c, int a) {
 
 /* ---------------- sprites ---------------- */
 void blit(const Sprite *s, int x, int y, int alpha) {
+	if (SCALED) { blit_scaled(s, x + s->w * .5f, y + s->h * .5f, (float)s->w, alpha); return; }
 	int i0 = x < cx0 ? cx0 - x : 0, j0 = y < cy0 ? cy0 - y : 0;
 	int i1 = x + s->w > cx1 ? cx1 - x : s->w, j1 = y + s->h > cy1 ? cy1 - y : s->h;
 	for (int j = j0; j < j1; j++) {
@@ -195,6 +222,7 @@ void blit(const Sprite *s, int x, int y, int alpha) {
 }
 /* bilinear scale so the sprite's width becomes `size`, centred on (cx, cy) */
 void blit_scaled(const Sprite *s, float cx, float cy, float size, int alpha) {
+	if (SCALED) { cx *= K; cy *= K; size *= K; }
 	float k = size / s->w, hw = s->w * k * .5f, hh = s->h * k * .5f;
 	BOX(cx - hw, cy - hh, cx + hw, cy + hh)
 	float inv = 1.f / k;
@@ -222,7 +250,8 @@ void blit_scaled(const Sprite *s, float cx, float cy, float size, int alpha) {
 	}
 }
 
-/* ---------------- fonts ---------------- */
+/* ---------------- fonts ----------------
+ * Glyphs are rasterized at the screen's scale; advances and heights are kept in layout units. */
 typedef struct { uint8_t *bm; int w, h, xo, yo; float adv; } Glyph;
 struct Font { Glyph g[95]; float ascent, height; };
 Font *fHuge, *fBig, *fUI, *fName, *fSmall, *fTiny;
@@ -231,14 +260,15 @@ static Font *font_new(const unsigned char *ttf, float px) {
 	stbtt_fontinfo info;
 	Font *f = calloc(1, sizeof *f);
 	stbtt_InitFont(&info, ttf, stbtt_GetFontOffsetForIndex(ttf, 0));
-	float sc = stbtt_ScaleForPixelHeight(&info, px);
+	float sc = stbtt_ScaleForPixelHeight(&info, px), lay = sc;   /* lay: font units -> layout units */
+	sc *= GFX_K;
 	int asc, desc, gap;
 	stbtt_GetFontVMetrics(&info, &asc, &desc, &gap);
-	f->ascent = asc * sc; f->height = (asc - desc) * sc;
+	f->ascent = asc * lay; f->height = (asc - desc) * lay;
 	for (int i = 0; i < 95; i++) {
 		int adv, lsb;
 		stbtt_GetCodepointHMetrics(&info, 32 + i, &adv, &lsb);
-		f->g[i].adv = adv * sc;
+		f->g[i].adv = adv * lay;
 		if (i == 0) continue;
 		f->g[i].bm = stbtt_GetCodepointBitmap(&info, sc, sc, 32 + i, &f->g[i].w, &f->g[i].h, &f->g[i].xo, &f->g[i].yo);
 	}
@@ -271,7 +301,7 @@ void text(Font *f, float x, float y, const char *s, uint32_t c, int a, int align
 		if (i < 0 || i >= 95) continue;
 		Glyph *g = &f->g[i];
 		if (g->bm) {
-			int gx = (int)floorf(x + .5f) + g->xo, gy = (int)floorf(by + .5f) + g->yo;
+			int gx = (int)floorf(x * K + .5f) + g->xo, gy = (int)floorf(by * K + .5f) + g->yo;
 			for (int j = 0; j < g->h; j++) for (int k = 0; k < g->w; k++) {
 				int v = g->bm[j * g->w + k] * a / 255;
 				if (v) blend(gx + k, gy + j, c, v + (v >> 7));

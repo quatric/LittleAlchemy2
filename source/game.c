@@ -1,4 +1,4 @@
-/* Little Alchemy 2 for Wii - combine elements to discover new ones. Platform-independent game logic and drawing. */
+/* Little Alchemy 2 - combine elements to discover new ones. Platform-independent game logic and drawing. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,7 +38,7 @@ typedef struct { int el; float x, y, pop, shake, vx, vy; } Item;
 typedef struct { float x, y, vx, vy, life, max, r; uint32_t c; } Part;
 typedef struct { int el, a, b; } Pop;
 
-static uint32_t bg[SH][SW];
+static uint32_t bg[FBH][FBW];
 static unsigned char disc_[NEL], done_[NEL];
 static int ndisc, lib[NEL], nlib, hideDone;
 static Item items[MAXITEM];
@@ -119,7 +119,7 @@ static void load(void) {
 
 /* ---------------- workspace ---------------- */
 static int add_item(int el, float x, float y) {
-	if (nitems >= MAXITEM) { say("The table is full - press - to clear it"); return -1; }
+	if (nitems >= MAXITEM) { say("The table is full - clear it to make room"); return -1; }
 	Item *it = &items[nitems];
 	memset(it, 0, sizeof *it);
 	it->el = el; it->x = x; it->y = y;
@@ -237,7 +237,7 @@ static const char *menu_label(int i) {
 	case M_MUSIC: return musicOn ? "Music: on" : "Music: off";
 	case M_SFX: return sfxOn ? "Sound effects: on" : "Sound effects: off";
 	case M_RESET: return confirmReset ? "Really erase progress? (A)" : "Reset progress";
-	default: return "Exit to Homebrew Channel";
+	default: return plat_exit_label();
 	}
 }
 #define MX 180
@@ -329,7 +329,8 @@ static void lower(char *d, const char *s, int n) {
 
 /* ---------------- init / update ---------------- */
 static void build_bg(void) {
-	for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) fb[y][x] = x >= PANX ? C_SIDE : C_WORK;
+	fill_rect(0, 0, PANX, SH, C_WORK, 255);
+	fill_rect(PANX, 0, SW - PANX, SH, C_SIDE, 255);
 	/* soft shadow where the list meets the workspace */
 	for (int k = 0; k < 8; k++) fill_rect(PANX - 1 - k, 0, 1, SH, 0x1B001C, 90 - k * 11);
 	/* the Little Alchemy 2 logo in the corner of the workspace */
@@ -348,10 +349,10 @@ static void build_bg(void) {
 }
 
 /* the discovery card's backdrop and glow never change: drawn once at start-up, then copied */
-static uint32_t popbg[SH][SW];
+static uint32_t popbg[FBH][FBW];
 static void build_popbg(void) {
 	const float cx = SW / 2.f, cy = 236;
-	gfx_target(&popbg[0][0], SW, SH);
+	gfx_layer(&popbg[0][0]);
 	fill_rect(0, 0, SW, SH, 0x2A002A, 255);
 	for (int r = 240; r > 20; r -= 10) disc(cx, cy, r, 0x5A1E50, 11);
 	gfx_screen();
@@ -368,6 +369,20 @@ void game_init(void) {
 }
 
 int game_quit(void) { return quit; }
+
+void game_state(GameState *st) {
+	st->nitems = nitems;
+	st->ndisc = ndisc;
+	st->menu = menuOpen;
+	st->popup = npop;
+	st->quit = quit;
+	st->drag = drag >= 0;
+	st->scroll = scr;
+}
+int game_known(const char *name) {
+	for (int e = 0; e < NEL; e++) if (!strcmp(ELEMS[e].name, name)) return disc_[e];
+	return -1;
+}
 
 static void update_items(float dt) {
 	for (int i = 0; i < nitems; i++) {
@@ -626,7 +641,7 @@ static void draw_popup(void) {
 	float k = a * out;
 	float cx = SW / 2.f, cy = 236;
 	if (k >= .99f) memcpy(fb, popbg, sizeof fb);
-	else for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) blend(x, y, popbg[y][x], (int)(255 * k));
+	else for (int y = 0; y < FBH; y++) for (int x = 0; x < FBW; x++) blend(x, y, popbg[y][x], (int)(255 * k));
 	for (int i = 0; i < 18; i++) {
 		float a0 = t * .12f + i * 3.1416f / 9, a1 = a0 + 3.1416f / 18;
 		float tri[6] = {cx, cy, cx + cosf(a0) * 700, cy + sinf(a0) * 700, cx + cosf(a1) * 700, cy + sinf(a1) * 700};
@@ -699,7 +714,7 @@ void game_draw(void) {
 		rrect(mid - w / 2 - 14, SH - 132, w + 28, 28, 6, 0x1C001C, a * 220 / 255);
 		text(fName, mid, SH - 127, toast, C_GOLD, a, AL_CENTER);
 	} else
-		text(fTiny, mid, 18, "A drag    A A copy    B remove    + settings", mix(C_WORK, C_GOLD, .45f), 255, AL_CENTER);
+		text(fTiny, mid, 18, plat_hint(), mix(C_WORK, C_GOLD, .45f), 255, AL_CENTER);
 
 	if (npop) draw_popup();
 	if (menuOpen) draw_menu();

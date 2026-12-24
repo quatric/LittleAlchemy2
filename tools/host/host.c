@@ -9,9 +9,12 @@
 #include "../../source/gfx.h"
 #include "../../source/icons.h"
 #include "../../source/elements.h"
+#include "../../source/autotest.h"
 
 static const char *outdir;
-static int allMode, unlockMode;
+static int allMode, unlockMode, autoMode;
+static char saved[65536];
+static int savedLen = -1;
 static unsigned char *ttf;
 
 int plat_load(char *buf, int max) {
@@ -32,9 +35,16 @@ int plat_load(char *buf, int max) {
 			picked++;
 		}
 	}
+	if (autoMode && savedLen >= 0) { n = savedLen < max ? savedLen : max; memcpy(buf, saved, n); return n; }
 	return n ? n : -1;
 }
-void plat_save(const char *buf, int len) { (void)buf; (void)len; }
+void plat_save(const char *buf, int len) {
+	if (!autoMode || len > (int)sizeof saved) return;
+	memcpy(saved, buf, len);
+	savedLen = len;
+}
+void autotest_platform_shot(const char *path) { (void)path; }
+int autotest_platform_sound(char *detail, int len) { snprintf(detail, len, "the desktop harness has no sound"); return -1; }
 const unsigned char *plat_logo(void) {
 	static unsigned char *logo;
 	if (!logo) {
@@ -52,13 +62,15 @@ const char *plat_icon_path(void) { const char *p = getenv("LA2_ICONS"); return p
 void plat_sfx(int id) { (void)id; }
 void plat_audio(int music, int sfx) { (void)music; (void)sfx; }
 void plat_rumble(int ms) { (void)ms; }
+const char *plat_hint(void) { return "A drag    A A copy    B remove    + settings"; }
+const char *plat_exit_label(void) { return "Exit to Homebrew Channel"; }
 
 static void shot(const char *name) {
 	char p[512];
 	snprintf(p, sizeof p, "%s/%s.ppm", outdir, name);
 	FILE *f = fopen(p, "wb");
-	fprintf(f, "P6\n%d %d\n255\n", SW, SH);
-	for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) {
+	fprintf(f, "P6\n%d %d\n255\n", FBW, FBH);
+	for (int y = 0; y < FBH; y++) for (int x = 0; x < FBW; x++) {
 		uint32_t c = fb[y][x];
 		unsigned char px[3] = {CR(c), CG(c), CB(c)};
 		fwrite(px, 1, 3, f);
@@ -86,7 +98,7 @@ static void dragto(float x0, float y0, float x1, float y1) {
 
 static void icon_sheets(void) {
 	for (int page = 0; page * 48 < NEL; page++) {
-		for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) fb[y][x] = 0xF4EFE6;
+		for (int y = 0; y < FBH; y++) for (int x = 0; x < FBW; x++) fb[y][x] = 0xF4EFE6;
 		for (int i = 0; i < 48 && page * 48 + i < NEL; i++) {
 			int el = page * 48 + i, cx = 40 + (i % 8) * 80, cy = 10 + (i / 8) * 78;
 			const Sprite *s = icon_get(el, 0);
@@ -118,6 +130,21 @@ int main(int argc, char **argv) {
 		fprintf(o, "P6\n128 48\n255\n");
 		for (int y = 0; y < 48; y++) for (int x = 0; x < 128; x++) { unsigned char px[3] = {CR(fb[y][x]), CG(fb[y][x]), CB(fb[y][x])}; fwrite(px, 1, 3, o); }
 		fclose(o);
+		return 0;
+	}
+	if (argc > 2 && !strcmp(argv[2], "autotest")) {
+		/* the in-app harness's session, with the input passed straight through */
+		autoMode = 1;
+		autotest_init(outdir);
+		game_init();
+		while (!game_quit() && autotest_running()) {
+			Input w;
+			autotest_want(&w);
+			autotest_got(&w);
+			game_update(&w, 1 / 60.f);
+			game_draw();
+		}
+		autotest_finish();
 		return 0;
 	}
 	game_init();
