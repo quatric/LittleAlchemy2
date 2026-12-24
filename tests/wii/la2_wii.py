@@ -3,7 +3,7 @@
 # (IR pointer and buttons), reads the game's state from memory through the ELF's symbols
 # and dumps frames as PPM screenshots. Results go to $LA2_OUT/result.txt, ending in DONE.
 import os
-from dolphin import event, controller, memory
+from dolphin import registers, event, controller, memory
 
 OUT = os.environ.get("LA2_OUT", "/tmp/la2-wii")
 SYMS = {}
@@ -111,6 +111,22 @@ async def calibrate():
 
 async def main():
     await frames(int(os.environ.get("LA2_BOOT_FRAMES", "300")))
+    f0 = u32("fbi")
+    await frames(5)
+    log(f"INFO after boot: nitems={u32('nitems')} fbi {f0}->{u32('fbi')} cursor=({memory.read_f32(SYMS['cursorX'])}, {memory.read_f32(SYMS['cursorY'])})")
+    await shot("00_boot")
+    if u32("nitems") == 0:
+        # the game has not started: return addresses up the stack of whatever thread is running, a few
+        # times over (resolve them with powerpc-eabi-addr2line -f -e <elf>)
+        for k in range(6):
+            sp, chain = registers.read_gpr(1), []
+            for _ in range(16):
+                if not 0x80000000 <= sp < 0x81800000:
+                    break
+                chain.append(f"{memory.read_u32(sp + 4):08x}")
+                sp = memory.read_u32(sp)
+            log("INFO stack " + " ".join(chain))
+            await frames(7)
     await calibrate()
     check("the Wii Remote pointer moves the cursor", abs(cal[1]) > 100 and abs(cal[3]) > 100)
     await move(200, 250, 10)

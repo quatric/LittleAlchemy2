@@ -13,6 +13,7 @@ icons.bin layout (all integers big-endian):
   count x (small*small + big*big) RGBA pixels, straight alpha
 An entry whose pixels are all transparent means "no icon, draw it yourself".
 """
+
 import base64, json, os, re, shutil, struct, subprocess, sys, tempfile, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,23 +92,37 @@ Promise.all(urls.map((u, i) => u ? new Promise(ok => {{
     try:
         html = os.path.join(tmp, "atlas.html")
         open(html, "w").write(page)
-        dom = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--virtual-time-budget=60000",
-                              f"--user-data-dir={os.path.join(tmp, 'profile')}", "--dump-dom", "file://" + html],
-                             capture_output=True, text=True, timeout=300).stdout
+        dom = subprocess.run(
+            [
+                CHROME,
+                "--headless=new",
+                "--disable-gpu",
+                "--virtual-time-budget=60000",
+                f"--user-data-dir={os.path.join(tmp, 'profile')}",
+                "--dump-dom",
+                "file://" + html,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        ).stdout
         m = re.search(r'id="atlas">data:image/png;base64,([^<]+)<', dom)
         if not m:
             sys.exit("fetch_icons: Chrome did not render the atlas")
         png = os.path.join(tmp, "atlas.png")
         open(png, "wb").write(base64.b64decode(m.group(1)))
         big = subprocess.run(["magick", png, "-depth", "8", "RGBA:-"], capture_output=True, check=True).stdout
-        small = subprocess.run(["magick", png, "-filter", "Lanczos", "-resize", "50%", "-depth", "8", "RGBA:-"],
-                               capture_output=True, check=True).stdout
+        small = subprocess.run(
+            ["magick", png, "-filter", "Lanczos", "-resize", "50%", "-depth", "8", "RGBA:-"],
+            capture_output=True,
+            check=True,
+        ).stdout
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     def cell(raw, size, i):
         x0, y0, stride = (i % cols) * size, (i // cols) * size, cols * size * 4
-        return b"".join(raw[(y0 + y) * stride + x0 * 4:(y0 + y) * stride + (x0 + size) * 4] for y in range(size))
+        return b"".join(raw[(y0 + y) * stride + x0 * 4 : (y0 + y) * stride + (x0 + size) * 4] for y in range(size))
 
     with open(OUT, "wb") as f:
         f.write(b"AL2I" + struct.pack(">HHHH", len(ours), SMALL, BIG, 0))

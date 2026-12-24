@@ -7,10 +7,10 @@
  * the GX2 core shows it about 60 times a second, on the TV scaled by 1.5 (960 x 720, centered) and on
  * the GamePad 1:1 (centered in 854 x 480). Only the rows that changed are converted again. The bars
  * at the sides continue each row's edge colour. */
-#define SCREEN_W 640
-#define SCREEN_H 480
-#define SCREEN_TV_X0 160     /* the 960 x 720 picture on the 1280 x 720 TV */
-#define SCREEN_DRC_X0 107    /* the 640 x 480 picture on the 854 x 480 GamePad */
+#define SCREEN_W      640
+#define SCREEN_H      480
+#define SCREEN_TV_X0  160 /* the 960 x 720 picture on the 1280 x 720 TV */
+#define SCREEN_DRC_X0 107 /* the 640 x 480 picture on the 854 x 480 GamePad */
 
 bool screen_init(void);
 void screen_shutdown(void);

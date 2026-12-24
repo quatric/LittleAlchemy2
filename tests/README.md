@@ -20,6 +20,13 @@ build) with `tests/wii/la2_wii.py`, which drives the Wii Remote (IR pointer and 
 Dolphin's scripting API, reads the game's state from memory and saves screenshots. The Wii build
 is the normal one: no `AUTOTEST` needed.
 
+The dolphin-felk-riftwii fork is based on an older Dolphin whose EXI emulation libogc2 does not get
+past: a libogc2 build stops in `SYS_Init` (`EXI_ProbeReset` waiting on `EXI_GetID`) before the game
+starts. When the game has not started after the boot frames, `la2_wii.py` logs the stack's return
+addresses (resolve them with `powerpc-eabi-addr2line -f -e <elf>`). Current Dolphin runs libogc2
+builds normally (`Dolphin -b -e platform/wii/LittleAlchemy2.elf`), so the scripted test needs the
+fork brought up to a newer Dolphin, or a libogc build.
+
 ## Wii U, 3DS, DS, Switch: `tests/emu-run.sh`
 
 ```sh

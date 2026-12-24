@@ -94,7 +94,7 @@ and Python 3:
 
 | Console | devkitPro packages | Command | Output |
 |---|---|---|---|
-| Wii | `wii-dev ppc-libvorbisidec ppc-libogg` | `make package` | `apps/LittleAlchemy2/boot.dol` |
+| Wii | [libogc2](https://github.com/extremscorner/libogc2), `ppc-libvorbisidec ppc-libogg` | `make package` | `apps/LittleAlchemy2/boot.dol` |
 | Wii U | `wiiu-dev wut-tools ppc-libvorbisidec ppc-libogg` | `make wiiu` | `platform/wiiu/LittleAlchemy2.wuhb` |
 | 3DS | `3ds-dev 3ds-libvorbisidec 3ds-libogg` | `make 3ds` | `platform/3ds/LittleAlchemy2.3dsx` |
 | DS | `nds-dev` | `make nds` | `platform/nds/LittleAlchemy2.nds` |
@@ -123,3 +123,10 @@ Every console has the same in-app test (`source/autotest.c`), run in an emulator
 scripted session (combinations, the menu, removing and clearing, saving, sound, the console's own
 input code, exit) and writes `result.txt` and screenshots. See [tests/README.md](tests/README.md).
 `make host && build/host/host out` runs the game on the desktop with scripted input.
+
+---
+
+## Contact
+
+- Email: quatricsoftware@gmail.com
+- Discord: https://discord.gg/GDsUqK498S
