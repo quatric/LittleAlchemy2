@@ -609,7 +609,7 @@ static void draw_lib_flash(void) {
 	for (int i = 0; i < nlib; i++) {
 		if (lib[i] != flashEl) continue;
 		const float x = LIBX + (i % COLS) * CW, y = LIBY + (i / COLS) * CH - scr;
-		const int y0 = (int)fmaxf(y, LIBY + 6), y1 = (int)fminf(y + CH + 1, LIBB - 6);
+		const int y0 = (int)fmaxf(y, LIBY + 6), y1 = (int)fminf(y + CH, LIBB - 6);
 		if (y1 <= y0) return;
 		gfx_clip((int)x - 5, y0, (int)(x + CW + 1), y1);
 		gfx_restore(&bg[0][0]);

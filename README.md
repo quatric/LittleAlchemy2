@@ -1,6 +1,6 @@
 # Little Alchemy 2 for Wii, Wii U, 3DS, DS and Switch
 
-**Version:** 2.4.4 · **Coder:** quatric
+**Version:** 2.5.0 · **Coder:** quatric
 
 An element-combining puzzle game for homebrew on the Wii, Wii U, 3DS, DS and Switch. It uses the
 same elements and recipes as [Little Alchemy 2](https://littlealchemy2.com/): start with water,
