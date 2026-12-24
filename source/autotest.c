@@ -59,7 +59,10 @@ static Input want;
 void autotest_log(const char *fmt, ...) {
 	char p[256];
 	snprintf(p, sizeof p, "%s/result.txt", dir);
-	FILE *f = fopen(p, "a");
+	/* not "a": append mode fails on some consoles' SD cards (3DS) */
+	FILE *f = fopen(p, "r+");
+	if (f) fseek(f, 0, SEEK_END);
+	else f = fopen(p, "w");
 	if (!f) return;
 	va_list ap;
 	va_start(ap, fmt);

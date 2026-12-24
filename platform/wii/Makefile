@@ -60,7 +60,7 @@ export VPATH	:=	$(SOURCES) $(DATA)
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
 CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CFILES		:=	$(filter-out sound.c autotest.c,$(CFILES))
+CFILES		:=	$(filter-out sound.c autotest.c updatebox.c,$(CFILES))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 export LD	:=	$(CC)
 export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))

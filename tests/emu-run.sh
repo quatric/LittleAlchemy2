@@ -29,9 +29,20 @@ wiiu)
 	ARGS=(-g "$FILE")
 	;;
 3ds)
+	# Azahar with a private HOME: its config, log and emulated SD card stay in $OUT/home and away from the
+	# everyday ~/Library/Application Support/Azahar. sdmc/3ds/dspfirm.cdc only has to exist for NDSP
+	# under Azahar's HLE DSP.
 	BIN=${AZAHAR:-/Applications/Azahar.app/Contents/MacOS/azahar}
-	DATA=$OUT/azahar-user
-	RES=$DATA/sdmc/3ds/LittleAlchemy2/autotest
+	FAKEHOME=$OUT/home
+	DATA="$FAKEHOME/Library/Application Support/Azahar"
+	APP=$DATA/sdmc/3ds/LittleAlchemy2
+	RES=$APP/autotest
+	mkdir -p "$DATA/sdmc/3ds"
+	[ -f "$DATA/sdmc/3ds/dspfirm.cdc" ] || head -c 4096 /dev/zero > "$DATA/sdmc/3ds/dspfirm.cdc"
+	# Detached under nohup with the bundle id set: started straight from a shell, Azahar stops at a
+	# "run me through the .app bundle" dialog before it loads anything.
+	DETACH=1
+	ENVV=(HOME="$FAKEHOME" CFFIXED_USER_HOME="$FAKEHOME" __CFBundleIdentifier=org.azahar-emu.azahar)
 	ARGS=("$FILE")
 	;;
 nds)
@@ -49,11 +60,25 @@ switch)
 *) echo "unknown console $CONSOLE"; exit 2 ;;
 esac
 [ -x "$BIN" ] || { echo "no emulator at $BIN"; exit 2; }
+# the icon pack and the audio pack on the emulated SD card, as the release zip puts them
+if [ -n "${APP:-}" ]; then
+	mkdir -p "$APP"
+	[ -f "$APP/icons.bin" ] || cp apps/LittleAlchemy2/icons.bin "$APP/" 2>/dev/null
+	[ -d "$APP/audio" ] || cp -R apps/LittleAlchemy2/audio "$APP/" 2>/dev/null
+fi
 # the app starts a new result.txt itself; an old one must not count as this run's
 rm -f "$RES/result.txt"
 
-"$BIN" "${ARGS[@]}" > "$OUT/emulator.log" 2>&1 &
-P=$!
+if [ -n "${DETACH:-}" ]; then
+	# exec: Azahar must end up a child of launchd (its parent shell gone), as when started by `open`
+	(cd "$OUT" && exec env "${ENVV[@]}" nohup "$BIN" "${ARGS[@]}" > "$OUT/emulator.log" 2>&1 &)
+	sleep 3
+	P=$(ps -axo pid=,args= | grep -F "$BIN $FILE" | grep -v grep | awk '{print $1}' | tail -1)
+	[ -n "$P" ] || { echo "$CONSOLE: emulator did not start"; exit 1; }
+else
+	env ${ENVV[@]+"${ENVV[@]}"} "$BIN" "${ARGS[@]}" > "$OUT/emulator.log" 2>&1 &
+	P=$!
+fi
 start=$(date +%s)
 why="timed out after ${T}s"
 while :; do
@@ -63,6 +88,7 @@ while :; do
 	[ $(( $(date +%s) - start )) -ge "$T" ] && break
 done
 kill $P 2>/dev/null; sleep 1; kill -9 $P 2>/dev/null; wait $P 2>/dev/null
+sleep 1; kill -0 $P 2>/dev/null && echo "warning: emulator pid $P is still running"
 echo "$CONSOLE: $why after $(( $(date +%s) - start ))s"
 if [ -d "$RES" ]; then
 	cp -R "$RES"/. "$OUT"/

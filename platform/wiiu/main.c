@@ -20,6 +20,7 @@
 #include "game.h"
 #include "gfx.h"
 #include "sound.h"
+#include "updatebox.h"
 #include "font_ttf.h"
 #include "logo_rgba.h"
 #ifdef AUTOTEST
@@ -244,26 +245,6 @@ int autotest_platform_sound(char *detail, int len) {
 #endif
 
 /* ---------------- update popup ---------------- */
-static __attribute__((unused)) void draw_update_popup(const wiiuupdate_popup *p) {
-	const float w = 460, x = (SW - w) / 2, y = 150;
-	const float h = p->progress >= 0 || (p->detail && p->detail[0]) ? 170 : 150;
-	fill_rect(0, 0, SW, SH, 0x000000, 110);
-	rrect(x + 2, y + 5, w, h, 6, 0x000000, 70);
-	rrect(x, y, w, h, 6, 0xFCC46B, 255);
-	rrect(x, y, w, 40, 6, 0xFAA620, 255);
-	text(fUI, SW / 2.f, y + 10, p->title, 0x4D4131, 255, AL_CENTER);
-	text(fSmall, SW / 2.f, y + 58, p->text, 0x4D4131, 255, AL_CENTER);
-	float row = y + 86;
-	if (p->progress >= 0) {
-		rrect(x + 30, row + 4, w - 60, 14, 7, 0x4D4131, 255);
-		if (p->progress > 0) rrect(x + 30, row + 4, (w - 60) * p->progress / 100.f, 14, 7, 0x380028, 255);
-		row += 30;
-	} else if (p->detail && p->detail[0]) {
-		text(fSmall, SW / 2.f, row, p->detail, 0x380028, 255, AL_CENTER);
-		row += 30;
-	}
-	text(fSmall, SW / 2.f, row + 10, p->hint, 0x4D4131, 255, AL_CENTER);
-}
 /* the popup takes VPAD_BUTTON_* bits: A and B are all it needs */
 static __attribute__((unused)) uint32_t vpad_bits(uint32_t wpad_down) {
 	return (wpad_down & WPAD_BUTTON_A ? 0x8000 : 0) | (wpad_down & WPAD_BUTTON_B ? 0x4000 : 0);
@@ -343,7 +324,7 @@ int main(int argc, char **argv) {
 		game_update(&in, dt);
 		game_draw();
 #ifndef AUTOTEST
-		if (popupShown) draw_update_popup(&pop);
+		if (popupShown) updatebox_draw(pop.title, pop.text, pop.detail, pop.hint, pop.progress);
 #endif
 		screen_frame(&fb[0][0]);
 		screen_vsync();
