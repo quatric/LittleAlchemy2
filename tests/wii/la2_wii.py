@@ -12,7 +12,9 @@ with open(os.path.join(OUT, "syms.txt")) as f:
         name, addr = line.split()
         SYMS[name] = int(addr, 16)
 
-STEAM, DUST, ENERGY = (int(os.environ.get(k, d)) for k, d in (("LA2_STEAM", "4"), ("LA2_DUST", "-1"), ("LA2_ENERGY", "-1")))
+STEAM, DUST, ENERGY = (
+    int(os.environ.get(k, d)) for k, d in (("LA2_STEAM", "4"), ("LA2_DUST", "-1"), ("LA2_ENERGY", "-1"))
+)
 results = []
 frame_no = 0
 want_shot = None
@@ -58,7 +60,7 @@ def ndisc():
 # pointer position in the game's 640 x 480 screen; calibrate() measures how Dolphin's
 # pointer coordinates (-1..1) land on it through libwiiinput's IR mapping
 px, py = 320.0, 240.0
-cal = [320.0, 320.0, 240.0, -240.0]   # game x = cal[0] + cal[1] * nx, game y = cal[2] + cal[3] * ny
+cal = [320.0, 320.0, 240.0, -240.0]  # game x = cal[0] + cal[1] * nx, game y = cal[2] + cal[3] * ny
 
 
 def to_norm(x, y):
@@ -113,7 +115,9 @@ async def main():
     await frames(int(os.environ.get("LA2_BOOT_FRAMES", "300")))
     f0 = u32("fbi")
     await frames(5)
-    log(f"INFO after boot: nitems={u32('nitems')} fbi {f0}->{u32('fbi')} cursor=({memory.read_f32(SYMS['cursorX'])}, {memory.read_f32(SYMS['cursorY'])})")
+    log(
+        f"INFO after boot: nitems={u32('nitems')} fbi {f0}->{u32('fbi')} cursor=({memory.read_f32(SYMS['cursorX'])}, {memory.read_f32(SYMS['cursorY'])})"
+    )
     await shot("00_boot")
     if u32("nitems") == 0:
         # the game has not started: return addresses up the stack of whatever thread is running, a few
