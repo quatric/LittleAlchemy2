@@ -10,46 +10,65 @@ on:
   workflow_dispatch:
 
 jobs:
-  wii:
+  build:
+    name: ${{ matrix.console }}
     runs-on: ubuntu-latest
-    container: devkitpro/devkitppc:latest
+    container: devkitpro/${{ matrix.container }}:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - console: wii
+            container: devkitppc
+            packages: ppc-libvorbisidec ppc-libogg
+            zip: LittleAlchemy2-hbc.zip
+          - console: wiiu
+            container: devkitppc
+            packages: wut wut-tools ppc-libvorbisidec ppc-libogg
+            zip: LittleAlchemy2-wiiu.zip
+          - console: 3ds
+            container: devkitarm
+            packages: 3ds-dev 3ds-libvorbisidec 3ds-libogg
+            zip: LittleAlchemy2-3ds.zip
+          - console: nds
+            container: devkitarm
+            packages: nds-dev
+            zip: LittleAlchemy2-nds.zip
+          - console: switch
+            container: devkita64
+            packages: switch-dev switch-libvorbisidec switch-libogg
+            zip: LittleAlchemy2-switch.zip
     steps:
+      - name: Install build tools
+        # gcc and liblzma: the Wii's compressed boot.dol (scripts/dolxz.sh)
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git python3 make zip ca-certificates curl gcc libc6-dev liblzma-dev pkg-config >/dev/null
+
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Install dolxz build dependencies
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev liblzma-dev pkg-config curl ca-certificates
 
-      - name: Install build tools
-        run: apt-get update && apt-get install -y --no-install-recommends git python3 make ca-certificates zip
-
-      - name: Install Tremor (Ogg Vorbis decoder)
-        # the devkitppc image already ships it; only go to the package server if it is missing
-        run: dkp-pacman -Q ppc-libvorbisidec ppc-libogg || dkp-pacman -Sy --noconfirm --needed ppc-libvorbisidec ppc-libogg
+      - name: Install devkitPro packages
+        # the images ship most of them; only go to the package server for what is missing
+        run: dkp-pacman -Q ${{ matrix.packages }} || dkp-pacman -Sy --noconfirm --needed ${{ matrix.packages }}
 
       - name: Build controller libraries (libwiidrc, libwupc, libsicksaxis)
+        if: matrix.console == 'wii'
         run: ./scripts/build_controller_portlibs.sh
 
-      - name: Build boot.dol
-        run: make package
-
-      - name: Package (SD card layout)
-        run: zip -r LittleAlchemy2-hbc.zip apps
+      - name: Build and package
+        run: sh scripts/dist.sh ${{ matrix.console }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LittleAlchemy2-hbc
-          path: apps/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-LittleAlchemy2
+          name: release-${{ matrix.console }}
           if-no-files-found: error
-          path: |
-            LittleAlchemy2-hbc.zip
+          path: dist/${{ matrix.zip }}
 
   # Every push to the default branch refreshes the "latest" release; tags like v1.2.0 also get their own release.
   release:
-    needs: wii
+    needs: build
     if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
@@ -57,11 +76,23 @@ jobs:
     concurrency:
       group: release-${{ github.repository }}
       cancel-in-progress: false
+    env:
+      NOTES: |
+        Pick the zip for your console and extract it to the root of its SD card. Every zip has the icon pack; all but the DS one also have the music and sound effects.
+
+        - **Wii** - LittleAlchemy2-hbc.zip: open Little Alchemy 2 from the Homebrew Channel.
+        - **Wii U** - LittleAlchemy2-wiiu.zip: open it from the Wii U Menu with Aroma.
+        - **3DS** - LittleAlchemy2-3ds.zip: open it from the Homebrew Launcher.
+        - **DS / DSi** - LittleAlchemy2-nds.zip: open LittleAlchemy2.nds from your flashcart's or TWiLight Menu++'s menu.
+        - **Switch** - LittleAlchemy2-switch.zip: open it from the Homebrew Menu (hbmenu).
+
+        The Wii, Wii U, 3DS and Switch versions check for new releases themselves.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: release-LittleAlchemy2
+          pattern: release-*
+          merge-multiple: true
           path: out
       - name: Move the latest tag
         if: startsWith(github.ref, 'refs/heads/')
@@ -80,9 +111,8 @@ jobs:
           body: |
             Latest build of Little Alchemy 2 from ${{ github.sha }}.
 
-            Extract LittleAlchemy2-hbc.zip to the root of your SD card (or USB drive) and open Little Alchemy 2 from the Homebrew Channel. The zip includes the icon pack and the music and sound effects.
-          files: |
-            out/LittleAlchemy2-hbc.zip
+            ${{ env.NOTES }}
+          files: out/*.zip
       - name: Publish tagged release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
@@ -91,7 +121,5 @@ jobs:
           make_latest: false
           generate_release_notes: true
           fail_on_unmatched_files: true
-          body: |
-            Extract LittleAlchemy2-hbc.zip to the root of your SD card (or USB drive) and open Little Alchemy 2 from the Homebrew Channel. The zip includes the icon pack and the music and sound effects.
-          files: |
-            out/LittleAlchemy2-hbc.zip
+          body: ${{ env.NOTES }}
+          files: out/*.zip
